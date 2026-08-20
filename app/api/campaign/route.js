@@ -6,8 +6,15 @@ import { sendEmail } from "@/lib/agents/agent4_outreach";
 import { generateReport, generateInsights } from "@/lib/agents/agent5_reporter";
 
 import { getPrisma } from "@/lib/prisma";
+import { logEvent, logError } from "@/lib/logger";
+
+export const maxDuration = 300;
+
+const ROUTE_AGENT = "campaign_route";
 
 export async function POST(req) {
+  const campaignStart = Date.now();
+
   try {
     const { query, count = 5, companySize, targetRole, techStack } = await req.json();
 
@@ -15,11 +22,8 @@ export async function POST(req) {
       return NextResponse.json({ error: "Please enter what companies you are looking for!" }, { status: 400 });
     }
 
-    console.log("🚀 Starting campaign:", query);
-
     let dbCampaignId = "demo_id";
     try {
-      // 0. Create Campaign in DB
       const dbCampaign = await getPrisma().campaign.create({
         data: { 
           query, 
@@ -30,10 +34,28 @@ export async function POST(req) {
         }
       });
       dbCampaignId = dbCampaign.id;
-    } catch (e) { console.error("Prisma error:", e.message); }
+    } catch (e) {
+      logError(
+        { campaignId: dbCampaignId, agent: ROUTE_AGENT, message: "Campaign create failed" },
+        e
+      );
+    }
+
+    logEvent({
+      campaignId: dbCampaignId,
+      agent: ROUTE_AGENT,
+      status: "started",
+      message: `Campaign started: ${query} (${count} leads)`,
+    });
+
+    const logContext = { campaignId: dbCampaignId };
 
     // 1. Leads
-    const leads = await findLeads(query, count);
+    const leads = await findLeads(query, count, {
+      companySize: companySize || undefined,
+      targetRole: targetRole || undefined,
+      techStack: techStack || undefined,
+    }, logContext);
     
     try {
       const dbLeads = await Promise.all(
@@ -51,32 +73,51 @@ export async function POST(req) {
         }))
       );
       leads.forEach((l, i) => l.dbId = dbLeads[i].id);
-    } catch (e) { console.error("Prisma error:", e.message); leads.forEach(l => l.dbId = "mock_" + l.id); }
+    } catch (e) {
+      logError(
+        { campaignId: dbCampaignId, agent: ROUTE_AGENT, message: "Lead persist failed" },
+        e
+      );
+      leads.forEach(l => l.dbId = "mock_" + l.id);
+    }
 
     // 2. Research
-    const researches = await researchAllLeads(leads);
+    const researches = await researchAllLeads(leads, logContext);
+    const successfulResearches = researches.filter((r) => !r.error);
     researches.forEach((r) => {
       const lead = leads.find((l) => l.id === r.leadId);
       r.dbLeadId = lead?.dbId || null;
-      r.reviewStatus = "pending";
+      if (!r.error) {
+        r.reviewStatus = "pending";
+      }
     });
-    
+
     try {
       await Promise.all(
-        researches.map(r => getPrisma().research.create({
-          data: {
-            leadId: leads.find(l => l.id === r.leadId).dbId,
-            problem: r.problem,
-            product: r.product,
-            opportunity: r.opportunity,
-            techStack: JSON.stringify(r.techStack || []),
-          }
-        }))
+        successfulResearches.map((r) =>
+          getPrisma().research.create({
+            data: {
+              leadId: leads.find((l) => l.id === r.leadId).dbId,
+              problem: r.problem,
+              product: r.product,
+              opportunity: r.opportunity,
+              techStack: JSON.stringify(r.techStack || []),
+            },
+          })
+        )
       );
-    } catch (e) { console.error("Prisma error:", e.message); }
+    } catch (e) {
+      logError(
+        { campaignId: dbCampaignId, agent: ROUTE_AGENT, message: "Research persist failed" },
+        e
+      );
+    }
 
-    // 3. Write Emails (draft queue)
-    const emails = await writeAllEmails(leads, researches);
+    // 3. Write Emails (draft queue) — skip leads whose research failed
+    const leadsWithResearch = leads.filter((lead) =>
+      successfulResearches.some((r) => r.leadId === lead.id)
+    );
+    const emails = await writeAllEmails(leadsWithResearch, successfulResearches, logContext);
     emails.forEach((e) => {
       const lead = leads.find((l) => l.id === e.leadId);
       e.dbLeadId = lead?.dbId || null;
@@ -101,7 +142,12 @@ export async function POST(req) {
           });
         })
       );
-    } catch (e) { console.error("Prisma error:", e.message); }
+    } catch (e) {
+      logError(
+        { campaignId: dbCampaignId, agent: ROUTE_AGENT, message: "Outreach persist failed" },
+        e
+      );
+    }
 
     // 4. Draft report (before approval/send)
     const draftResults = emails.map((email) => ({
@@ -112,8 +158,8 @@ export async function POST(req) {
       sentAt: null,
       followUpScheduled: email.followUpDate,
     }));
-    const report = await generateReport(draftResults);
-    const insights = await generateInsights(report);
+    const report = await generateReport(draftResults, logContext);
+    const insights = await generateInsights(report, logContext);
 
     try {
       // Finalize Campaign in DB
@@ -127,9 +173,20 @@ export async function POST(req) {
           status: "completed"
         }
       });
-    } catch (e) { console.error("Prisma error:", e.message); }
+    } catch (e) {
+      logError(
+        { campaignId: dbCampaignId, agent: ROUTE_AGENT, message: "Campaign finalize failed" },
+        e
+      );
+    }
 
-    console.log("✅ Campaign completed & saved to DB!");
+    logEvent({
+      campaignId: dbCampaignId,
+      agent: ROUTE_AGENT,
+      status: "completed",
+      durationMs: Date.now() - campaignStart,
+      message: `Campaign completed with ${leads.length} leads and ${emails.length} email drafts`,
+    });
 
     return NextResponse.json({
       success: true,
@@ -142,7 +199,14 @@ export async function POST(req) {
     });
 
   } catch (error) {
-    console.error("❌ Error:", error);
+    logError(
+      {
+        agent: ROUTE_AGENT,
+        durationMs: Date.now() - campaignStart,
+        message: "Campaign POST failed",
+      },
+      error
+    );
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
@@ -177,7 +241,7 @@ export async function GET() {
 
     return NextResponse.json({ campaigns });
   } catch (error) {
-    console.error("❌ History fetch error:", error);
+    logError({ agent: ROUTE_AGENT, message: "Campaign history fetch failed" }, error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
@@ -197,7 +261,7 @@ export async function DELETE(req) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("❌ Delete error:", error);
+    logError({ agent: ROUTE_AGENT, message: "Campaign delete failed" }, error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
@@ -283,7 +347,7 @@ export async function PATCH(req) {
             subject: outr.subject,
             body: outr.body,
             followUpDate: outr.followUpScheduled ? outr.followUpScheduled.toISOString() : null,
-          });
+          }, { campaignId: outreach.lead.campaignId });
 
           await getPrisma().outreach.update({
             where: { id: outr.id },
@@ -323,7 +387,7 @@ export async function PATCH(req) {
           subject: outreach.subject,
           body: outreach.body,
           followUpDate: outreach.followUpScheduled ? outreach.followUpScheduled.toISOString() : null,
-        });
+        }, { campaignId: outreach.lead.campaignId });
 
         const updated = await getPrisma().outreach.update({
           where: { leadId: dbLeadId },
@@ -350,7 +414,7 @@ export async function PATCH(req) {
 
     return NextResponse.json({ error: "Invalid type" }, { status: 400 });
   } catch (error) {
-    console.error("❌ Action update error:", error);
+    logError({ agent: ROUTE_AGENT, message: "Campaign PATCH failed" }, error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

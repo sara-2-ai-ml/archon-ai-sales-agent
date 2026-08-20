@@ -481,7 +481,12 @@ export default function Dashboard() {
               { val: report.totalLeads,         lbl: "Total Leads"    },
               { val: report.emailsSent,         lbl: "Emails Sent"    },
               { val: report.emailsUnsent ?? 0,  lbl: "Emails Unsent"  },
-              { val: `${report.replyRate}%`,    lbl: "Est. Reply Rate"},
+              {
+                val: report.trackingAvailable
+                  ? `${report.replyRate}%`
+                  : "Not tracked yet",
+                lbl: "Reply Rate",
+              },
             ].map(s => (
               <div key={s.lbl} className="dash-stat-card">
                 <div className="dash-stat-val">{s.val}</div>
@@ -547,44 +552,52 @@ export default function Dashboard() {
                 ) : (
                   <div className="dash-research-name">{r.companyName}</div>
                 )}
-                <div className="dash-research-grid">
-                  <div className="dash-research-cell">
-                    <div className="dash-cell-label">Pain Point</div>
-                    {r.problem}
+                {r.error ? (
+                  <div className="dash-error">
+                    Research failed: {r.message || "Unknown error"}
                   </div>
-                  <div className="dash-research-cell">
-                    <div className="dash-cell-label">Product Fit</div>
-                    {r.product}
-                  </div>
-                  <div className="dash-research-cell">
-                    <div className="dash-cell-label">Opportunity</div>
-                    {r.opportunity}
-                  </div>
-                </div>
-                <div className="dash-tech-tags">
-                  {r.techStack.map(tech => (
-                    <span key={tech} className="dash-tech-tag">{tech}</span>
-                  ))}
-                </div>
-                <div className="dash-actions-row">
-                  <button
-                    className="dash-action-btn"
-                    onClick={() => markResearch(r.leadId, "approved")}
-                  >
-                    Approve
-                  </button>
-                  <button
-                    className="dash-action-btn ghost"
-                    onClick={() => markResearch(r.leadId, "skipped")}
-                  >
-                    Skip
-                  </button>
-                  {researchStatus[r.leadId] && (
-                    <span className={`dash-action-status ${researchStatus[r.leadId]}`}>
-                      {researchStatus[r.leadId]}
-                    </span>
-                  )}
-                </div>
+                ) : (
+                  <>
+                    <div className="dash-research-grid">
+                      <div className="dash-research-cell">
+                        <div className="dash-cell-label">Pain Point</div>
+                        {r.problem}
+                      </div>
+                      <div className="dash-research-cell">
+                        <div className="dash-cell-label">Product Fit</div>
+                        {r.product}
+                      </div>
+                      <div className="dash-research-cell">
+                        <div className="dash-cell-label">Opportunity</div>
+                        {r.opportunity}
+                      </div>
+                    </div>
+                    <div className="dash-tech-tags">
+                      {(r.techStack ?? []).map((tech) => (
+                        <span key={tech} className="dash-tech-tag">{tech}</span>
+                      ))}
+                    </div>
+                    <div className="dash-actions-row">
+                      <button
+                        className="dash-action-btn"
+                        onClick={() => markResearch(r.leadId, "approved")}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        className="dash-action-btn ghost"
+                        onClick={() => markResearch(r.leadId, "skipped")}
+                      >
+                        Skip
+                      </button>
+                      {researchStatus[r.leadId] && (
+                        <span className={`dash-action-status ${researchStatus[r.leadId]}`}>
+                          {researchStatus[r.leadId]}
+                        </span>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
             ))}
 
@@ -600,14 +613,21 @@ export default function Dashboard() {
                 {emails.map((email, i) => (
                   <div key={email.leadId} className="dash-card" style={{ animationDelay: `${i * 60}ms` }}>
                     <div className="dash-email-top">
-                      {getLeadWebsite(email.leadId) ? (
-                        <a href={getLeadWebsite(email.leadId)} target="_blank" rel="noreferrer" className="dash-email-company dash-email-company-link">
-                          {email.companyName}
-                        </a>
-                      ) : (
-                        <div className="dash-email-company">{email.companyName}</div>
-                      )}
-                      <div className="dash-email-to">{email.to}</div>
+                      <div className="dash-email-top-left">
+                        {getLeadWebsite(email.leadId) ? (
+                          <a href={getLeadWebsite(email.leadId)} target="_blank" rel="noreferrer" className="dash-email-company dash-email-company-link">
+                            {email.companyName}
+                          </a>
+                        ) : (
+                          <div className="dash-email-company">{email.companyName}</div>
+                        )}
+                        {email.needsHumanReview && (
+                          <span className="dash-review-warning" title="Automated quality check did not pass after one retry">
+                            ⚠️ Needs extra review
+                          </span>
+                        )}
+                        <div className="dash-email-to">{email.to}</div>
+                      </div>
                     </div>
                     <div className="dash-email-box">
                       {editingEmailId === email.leadId ? (

@@ -846,7 +846,8 @@ a { text-decoration: none; color: inherit; }
 }
 
 /* Email card */
-.dash-email-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.dash-email-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
+.dash-email-top-left { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .dash-email-company { font-family: var(--f-display); font-weight: 600; font-size: 15px; color: white; }
 .dash-email-company-link {
   text-decoration: none;
@@ -932,6 +933,17 @@ a { text-decoration: none; color: inherit; }
   color: #86b2ff;
   background: rgba(98,146,255,0.15);
   border: 1px solid rgba(98,146,255,0.3);
+}
+
+.dash-review-warning {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  border-radius: var(--r-full);
+  padding: 4px 10px;
+  line-height: 1.2;
 }
 
 /* Report card */
