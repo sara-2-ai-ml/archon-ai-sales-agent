@@ -51,6 +51,7 @@ CREATE TABLE "Outreach" (
     "body" TEXT NOT NULL,
     "status" TEXT NOT NULL DEFAULT 'pending',
     "reviewStatus" TEXT NOT NULL DEFAULT 'pending',
+    "needsHumanReview" INTEGER NOT NULL DEFAULT 0,
     "regenerateCount" INTEGER NOT NULL DEFAULT 0,
     "sentAt" DATETIME,
     "followUpScheduled" DATETIME,

@@ -2,11 +2,13 @@
   "name": "sales-agent",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev",
     "dev:webpack": "cross-env NEXT_TURBOPACK=false next dev",
     "build": "next build",
     "start": "next start",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "postinstall": "prisma generate"
   },
   "dependencies": {
@@ -33,7 +35,9 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@jest/globals": "^30.2.0",
     "cross-env": "^10.1.0",
-    "dotenv": "^17.4.2"
+    "dotenv": "^17.4.2",
+    "jest": "^30.2.0"
   }
 }

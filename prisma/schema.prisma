@@ -61,8 +61,9 @@ model Outreach {
   leadId            String   @unique
   subject           String
   body              String
-  status            String   @default("pending") // "pending", "sent", "failed"
+  status            String   @default("pending") // "pending", "sent", "failed", "blocked"
   reviewStatus      String   @default("pending") // "pending", "approved", "skipped"
+  needsHumanReview  Boolean  @default(false)
   regenerateCount   Int      @default(0)
   sentAt            DateTime?
   followUpScheduled DateTime?

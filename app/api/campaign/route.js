@@ -6,7 +6,7 @@ import { sendEmail } from "@/lib/agents/agent4_outreach";
 import { generateReport, generateInsights } from "@/lib/agents/agent5_reporter";
 
 import { getPrisma } from "@/lib/prisma";
-import { logEvent, logError } from "@/lib/logger";
+import { logEvent, logError, withStepTrace, createStepTraceId } from "@/lib/logger";
 
 export const maxDuration = 300;
 
@@ -23,6 +23,7 @@ export async function POST(req) {
     }
 
     let dbCampaignId = "demo_id";
+    let pipelineTraceId = createStepTraceId();
     try {
       const dbCampaign = await getPrisma().campaign.create({
         data: { 
@@ -34,16 +35,19 @@ export async function POST(req) {
         }
       });
       dbCampaignId = dbCampaign.id;
+      pipelineTraceId = createStepTraceId();
     } catch (e) {
       logError(
-        { campaignId: dbCampaignId, agent: ROUTE_AGENT, message: "Campaign create failed" },
+        { campaignId: dbCampaignId, agent: ROUTE_AGENT, action: "campaign_create", message: "Campaign create failed" },
         e
       );
     }
 
     logEvent({
       campaignId: dbCampaignId,
+      stepTraceId: pipelineTraceId,
       agent: ROUTE_AGENT,
+      action: "campaign_pipeline",
       status: "started",
       message: `Campaign started: ${query} (${count} leads)`,
     });
@@ -57,29 +61,38 @@ export async function POST(req) {
       techStack: techStack || undefined,
     }, logContext);
     
-    try {
-      const dbLeads = await Promise.all(
-        leads.map(lead => getPrisma().lead.create({
-          data: {
-            campaignId: dbCampaignId,
-            companyName: lead.companyName,
-            website: lead.website,
-            email: lead.email,
-            contactName: lead.contactName,
-            industry: lead.industry,
-            size: lead.size,
-            location: lead.location,
-          }
-        }))
-      );
-      leads.forEach((l, i) => l.dbId = dbLeads[i].id);
-    } catch (e) {
+    await withStepTrace(
+      {
+        campaignId: dbCampaignId,
+        agent: ROUTE_AGENT,
+        action: "persist_leads",
+        message: `Persisting ${leads.length} leads`,
+        completedMessage: () => "Leads persisted",
+      },
+      async () => {
+        const dbLeads = await Promise.all(
+          leads.map(lead => getPrisma().lead.create({
+            data: {
+              campaignId: dbCampaignId,
+              companyName: lead.companyName,
+              website: lead.website,
+              email: lead.email,
+              contactName: lead.contactName,
+              industry: lead.industry,
+              size: lead.size,
+              location: lead.location,
+            }
+          }))
+        );
+        leads.forEach((l, i) => l.dbId = dbLeads[i].id);
+      }
+    ).catch((e) => {
       logError(
-        { campaignId: dbCampaignId, agent: ROUTE_AGENT, message: "Lead persist failed" },
+        { campaignId: dbCampaignId, agent: ROUTE_AGENT, action: "persist_leads", message: "Lead persist failed" },
         e
       );
       leads.forEach(l => l.dbId = "mock_" + l.id);
-    }
+    });
 
     // 2. Research
     const researches = await researchAllLeads(leads, logContext);
@@ -93,22 +106,31 @@ export async function POST(req) {
     });
 
     try {
-      await Promise.all(
-        successfulResearches.map((r) =>
-          getPrisma().research.create({
-            data: {
-              leadId: leads.find((l) => l.id === r.leadId).dbId,
-              problem: r.problem,
-              product: r.product,
-              opportunity: r.opportunity,
-              techStack: JSON.stringify(r.techStack || []),
-            },
-          })
-        )
+      await withStepTrace(
+        {
+          campaignId: dbCampaignId,
+          agent: ROUTE_AGENT,
+          action: "persist_research",
+          message: `Persisting ${successfulResearches.length} research rows`,
+        },
+        () =>
+          Promise.all(
+            successfulResearches.map((r) =>
+              getPrisma().research.create({
+                data: {
+                  leadId: leads.find((l) => l.id === r.leadId).dbId,
+                  problem: r.problem,
+                  product: r.product,
+                  opportunity: r.opportunity,
+                  techStack: JSON.stringify(r.techStack || []),
+                },
+              })
+            )
+          )
       );
     } catch (e) {
       logError(
-        { campaignId: dbCampaignId, agent: ROUTE_AGENT, message: "Research persist failed" },
+        { campaignId: dbCampaignId, agent: ROUTE_AGENT, action: "persist_research", message: "Research persist failed" },
         e
       );
     }
@@ -127,24 +149,34 @@ export async function POST(req) {
     });
 
     try {
-      await Promise.all(
-        emails.map(email => {
-          return getPrisma().outreach.create({
-            data: {
-              leadId: leads.find(l => l.id === email.leadId).dbId,
-              subject: email.subject || "No Subject",
-              body: email.body || "No Body",
-              status: "pending",
-              reviewStatus: "pending",
-              sentAt: null,
-              followUpScheduled: email.followUpDate ? new Date(email.followUpDate) : null,
-            }
-          });
-        })
+      await withStepTrace(
+        {
+          campaignId: dbCampaignId,
+          agent: ROUTE_AGENT,
+          action: "persist_outreach",
+          message: `Persisting ${emails.length} outreach drafts`,
+        },
+        () =>
+          Promise.all(
+            emails.map(email => {
+              return getPrisma().outreach.create({
+                data: {
+                  leadId: leads.find(l => l.id === email.leadId).dbId,
+                  subject: email.subject || "No Subject",
+                  body: email.body || "No Body",
+                  status: "pending",
+                  reviewStatus: "pending",
+                  needsHumanReview: email.needsHumanReview === true,
+                  sentAt: null,
+                  followUpScheduled: email.followUpDate ? new Date(email.followUpDate) : null,
+                }
+              });
+            })
+          )
       );
     } catch (e) {
       logError(
-        { campaignId: dbCampaignId, agent: ROUTE_AGENT, message: "Outreach persist failed" },
+        { campaignId: dbCampaignId, agent: ROUTE_AGENT, action: "persist_outreach", message: "Outreach persist failed" },
         e
       );
     }
@@ -162,27 +194,37 @@ export async function POST(req) {
     const insights = await generateInsights(report, logContext);
 
     try {
-      // Finalize Campaign in DB
-      await getPrisma().campaign.update({
-        where: { id: dbCampaignId },
-        data: {
-          totalLeads: report.totalLeads,
-          emailsSent: report.emailsSent || 0,
-          openRate: report.openRate,
-          replyRate: report.replyRate,
-          status: "completed"
-        }
-      });
+      await withStepTrace(
+        {
+          campaignId: dbCampaignId,
+          agent: ROUTE_AGENT,
+          action: "campaign_finalize",
+          message: "Finalizing campaign in DB",
+        },
+        () =>
+          getPrisma().campaign.update({
+            where: { id: dbCampaignId },
+            data: {
+              totalLeads: report.totalLeads,
+              emailsSent: report.emailsSent || 0,
+              openRate: report.openRate,
+              replyRate: report.replyRate,
+              status: "completed"
+            }
+          })
+      );
     } catch (e) {
       logError(
-        { campaignId: dbCampaignId, agent: ROUTE_AGENT, message: "Campaign finalize failed" },
+        { campaignId: dbCampaignId, agent: ROUTE_AGENT, action: "campaign_finalize", message: "Campaign finalize failed" },
         e
       );
     }
 
     logEvent({
       campaignId: dbCampaignId,
+      stepTraceId: pipelineTraceId,
       agent: ROUTE_AGENT,
+      action: "campaign_pipeline",
       status: "completed",
       durationMs: Date.now() - campaignStart,
       message: `Campaign completed with ${leads.length} leads and ${emails.length} email drafts`,
@@ -202,6 +244,7 @@ export async function POST(req) {
     logError(
       {
         agent: ROUTE_AGENT,
+        action: "campaign_pipeline",
         durationMs: Date.now() - campaignStart,
         message: "Campaign POST failed",
       },
@@ -347,13 +390,21 @@ export async function PATCH(req) {
             subject: outr.subject,
             body: outr.body,
             followUpDate: outr.followUpScheduled ? outr.followUpScheduled.toISOString() : null,
+            needsHumanReview: outr.needsHumanReview,
+            reviewStatus: outr.reviewStatus,
+            humanApproved: true,
           }, { campaignId: outreach.lead.campaignId });
 
           await getPrisma().outreach.update({
             where: { id: outr.id },
             data: {
               reviewStatus: "approved",
-              status: sendResult.status === "sent" ? "sent" : "failed",
+              status:
+                sendResult.status === "sent"
+                  ? "sent"
+                  : sendResult.status === "blocked"
+                    ? "blocked"
+                    : "failed",
               sentAt: sendResult.sentAt ? new Date(sendResult.sentAt) : null,
             },
           });
@@ -387,21 +438,30 @@ export async function PATCH(req) {
           subject: outreach.subject,
           body: outreach.body,
           followUpDate: outreach.followUpScheduled ? outreach.followUpScheduled.toISOString() : null,
+          needsHumanReview: outreach.needsHumanReview,
+          reviewStatus: outreach.reviewStatus,
+          humanApproved: true,
         }, { campaignId: outreach.lead.campaignId });
 
         const updated = await getPrisma().outreach.update({
           where: { leadId: dbLeadId },
           data: {
             reviewStatus: "approved",
-            status: sendResult.status === "sent" ? "sent" : "failed",
+            status:
+              sendResult.status === "sent"
+                ? "sent"
+                : sendResult.status === "blocked"
+                  ? "blocked"
+                  : "failed",
             sentAt: sendResult.sentAt ? new Date(sendResult.sentAt) : null,
           },
         });
         return NextResponse.json({
           success: true,
           reviewStatus: "approved",
-          status: updated.status === "sent" ? "sent" : "unsent",
+          status: updated.status,
           sentAt: updated.sentAt,
+          blockReason: sendResult.blockReason ?? null,
         });
       }
 
