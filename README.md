@@ -162,5 +162,4 @@ archon/
 ---
 
 ## License
-
-Sara Resulaj  © 2026 ARCHON. All rights reserved.
+ MIT
