@@ -53,6 +53,7 @@ export default function Dashboard() {
   const [researchStatus, setResearchStatus] = useState({});
   const [emailStatus, setEmailStatus] = useState({});
   const [history, setHistory] = useState([]);
+  const [openingCampaignId, setOpeningCampaignId] = useState(null);
   const [editingEmailId, setEditingEmailId] = useState(null);
   const [editSubject, setEditSubject] = useState("");
   const [editBody, setEditBody] = useState("");
@@ -72,6 +73,45 @@ export default function Dashboard() {
   useEffect(() => {
     loadHistory();
   }, []);
+
+  const openCampaign = async (campaignId) => {
+    if (!campaignId || openingCampaignId) return;
+    setOpeningCampaignId(campaignId);
+    setError("");
+
+    try {
+      const res = await fetch(`/api/campaign?id=${encodeURIComponent(campaignId)}`);
+      const data = await readApiResponse(res);
+      if (!res.ok) throw new Error(data.error || "Failed loading campaign");
+
+      setQuery(data.campaign.query || "");
+      setCount(data.campaign.requestedLeadCount || data.leads.length || 3);
+      setCompanySize(data.campaign.companySize || "");
+      setTargetRole(data.campaign.targetRole || "");
+      setTechStack(data.campaign.techStack || "");
+      setLeads(data.leads || []);
+      setResearches(data.researches || []);
+      setEmails(data.emails || []);
+      setReport(data.report || null);
+      setInsights("");
+      setResearchStatus(
+        Object.fromEntries((data.researches || []).map((r) => [r.leadId, r.reviewStatus || "pending"]))
+      );
+      setEmailStatus(
+        Object.fromEntries((data.emails || []).map((email) => [email.leadId, email.reviewStatus || "pending"]))
+      );
+      setDone(true);
+      setStepIdx(-1);
+      setActiveTab("leads");
+      setTimeout(() => {
+        document.getElementById("campaign-results")?.scrollIntoView({ behavior: "smooth" });
+      }, 0);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setOpeningCampaignId(null);
+    }
+  };
 
   const runCampaign = async (overrideQuery, overrideCount) => {
     const nextQuery =
@@ -519,7 +559,7 @@ export default function Dashboard() {
 
         {/* TABS */}
         {hasResults && (
-          <div>
+          <div id="campaign-results">
             <div className="dash-tabs-bar">
               {TABS.map(tab => (
                 <button
@@ -666,7 +706,9 @@ export default function Dashboard() {
                       )}
                     </div>
                     <div className="dash-email-followup">
-                      Follow-up: {new Date(email.followUpDate).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                      Follow-up: {email.followUpDate
+                        ? new Date(email.followUpDate).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
+                        : "Not scheduled"}
                     </div>
                     <div className="dash-actions-row">
                       {editingEmailId === email.leadId ? (
@@ -759,7 +801,25 @@ export default function Dashboard() {
             {history.map((item) => (
               <div key={item.id} className="dash-history-row">
                 <div>
-                  <div className="dash-history-query">{item.query}</div>
+                  <button
+                    type="button"
+                    className="dash-history-query"
+                    onClick={() => openCampaign(item.id)}
+                    disabled={openingCampaignId === item.id}
+                    title="Open saved campaign"
+                    style={{
+                      display: "block",
+                      padding: 0,
+                      border: 0,
+                      background: "none",
+                      color: "inherit",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      font: "inherit",
+                    }}
+                  >
+                    {openingCampaignId === item.id ? "Opening…" : item.query}
+                  </button>
                   <div className="dash-history-meta">
                     {new Date(item.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
                     {" · "}

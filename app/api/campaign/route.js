@@ -262,9 +262,115 @@ export async function POST(req) {
   }
 }
 
-export async function GET() {
+export async function GET(req) {
   try {
     const db = getPrisma();
+    const { searchParams } = new URL(req.url);
+    const campaignId = searchParams.get("id");
+
+    if (campaignId) {
+      const campaign = await db.campaign.findUnique({
+        where: { id: campaignId },
+        include: {
+          leads: {
+            include: {
+              research: true,
+              outreach: true,
+            },
+            orderBy: { createdAt: "asc" },
+          },
+        },
+      });
+
+      if (!campaign) {
+        return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
+      }
+
+      const leads = campaign.leads.map((lead) => ({
+        id: lead.id,
+        dbId: lead.id,
+        companyName: lead.companyName,
+        website: lead.website,
+        email: lead.email,
+        contactName: lead.contactName,
+        industry: lead.industry,
+        size: lead.size,
+        location: lead.location,
+      }));
+
+      const researches = campaign.leads
+        .filter((lead) => lead.research)
+        .map((lead) => {
+          let parsedTechStack = [];
+          try {
+            parsedTechStack = JSON.parse(lead.research.techStack || "[]");
+          } catch {
+            parsedTechStack = [];
+          }
+          return {
+            leadId: lead.id,
+            dbLeadId: lead.id,
+            companyName: lead.companyName,
+            problem: lead.research.problem,
+            product: lead.research.product,
+            opportunity: lead.research.opportunity,
+            techStack: parsedTechStack,
+            reviewStatus: lead.research.reviewStatus,
+          };
+        });
+
+      const emails = campaign.leads
+        .filter((lead) => lead.outreach)
+        .map((lead) => ({
+          leadId: lead.id,
+          dbLeadId: lead.id,
+          companyName: lead.companyName,
+          to: lead.email,
+          subject: lead.outreach.subject,
+          body: lead.outreach.body,
+          status: lead.outreach.status,
+          reviewStatus: lead.outreach.reviewStatus,
+          needsHumanReview: lead.outreach.needsHumanReview,
+          regenerateCount: lead.outreach.regenerateCount,
+          sentAt: lead.outreach.sentAt,
+          followUpDate: lead.outreach.followUpScheduled,
+        }));
+
+      const reportLeads = campaign.leads.map((lead) => ({
+        leadId: lead.id,
+        companyName: lead.companyName,
+        email: lead.email,
+        status: lead.outreach?.status === "sent" ? "sent" : "unsent",
+        sentAt: lead.outreach?.sentAt ?? null,
+        followUpScheduled: lead.outreach?.followUpScheduled ?? null,
+      }));
+
+      return NextResponse.json({
+        campaign: {
+          id: campaign.id,
+          query: campaign.query,
+          requestedLeadCount: campaign.requestedLeadCount,
+          companySize: campaign.companySize,
+          targetRole: campaign.targetRole,
+          techStack: campaign.techStack,
+          status: campaign.status,
+          createdAt: campaign.createdAt,
+        },
+        leads,
+        researches,
+        emails,
+        report: {
+          totalLeads: reportLeads.length,
+          emailsSent: reportLeads.filter((lead) => lead.status === "sent").length,
+          emailsUnsent: reportLeads.filter((lead) => lead.status !== "sent").length,
+          openRate: campaign.openRate,
+          replyRate: campaign.replyRate,
+          trackingAvailable: campaign.replyRate != null,
+          leads: reportLeads,
+        },
+      });
+    }
+
     const campaignsRaw = await db.campaign.findMany({
       orderBy: { createdAt: "desc" },
       take: 20,
