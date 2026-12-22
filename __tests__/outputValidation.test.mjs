@@ -3,6 +3,7 @@ import {
   validateLeadExtraction,
   validateResearchOutput,
   validateEmailDraft,
+  normalizeEmailDraft,
   validateEmailReview,
   OutputValidationError,
   countWords,
@@ -98,6 +99,16 @@ describe("outputValidation", () => {
       expect(() =>
         validateEmailDraft({ subject: "Hi", body: "Too short." })
       ).toThrow(OutputValidationError);
+    });
+
+    it("normalizes a small email length overrun to 150 words", () => {
+      const draft = normalizeEmailDraft({
+        subject: "Quick idea",
+        body: Array.from({ length: 155 }, (_, i) => `word${i + 1}`).join(" "),
+      });
+
+      expect(countWords(draft.body)).toBe(150);
+      expect(() => validateEmailDraft(draft)).not.toThrow();
     });
 
     it("accepts a valid review (passed)", () => {
