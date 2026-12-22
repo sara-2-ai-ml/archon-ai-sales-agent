@@ -20,6 +20,19 @@ const PRESET_QUERIES = [
   "Healthcare AI startups in Europe",
 ];
 
+async function readApiResponse(res) {
+  const contentType = res.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) return res.json();
+
+  const body = await res.text();
+  const title = body.match(/<title>(.*?)<\/title>/i)?.[1];
+  throw new Error(
+    title
+      ? `Server error (${res.status}): ${title}`
+      : `Server returned ${res.status} instead of JSON`
+  );
+}
+
 export default function Dashboard() {
   const [query,      setQuery]      = useState("");
   const [count,      setCount]      = useState(5);
@@ -48,7 +61,7 @@ export default function Dashboard() {
   const loadHistory = async () => {
     try {
       const res = await fetch("/api/campaign");
-      const data = await res.json();
+      const data = await readApiResponse(res);
       if (!res.ok) throw new Error(data.error || "Failed loading campaign history");
       setHistory(data.campaigns || []);
     } catch (err) {
@@ -92,7 +105,7 @@ export default function Dashboard() {
         }),
       });
       clearInterval(interval);
-      const data = await res.json();
+      const data = await readApiResponse(res);
       if (!res.ok) throw new Error(data.error || "Campaign failed");
 
       setLeads(data.leads);

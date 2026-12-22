@@ -1,10 +1,4 @@
 import { NextResponse } from "next/server";
-import { findLeads } from "@/lib/agents/agent1_lead_finder";
-import { researchAllLeads } from "@/lib/agents/agent2_researcher";
-import { writeAllEmails } from "@/lib/agents/agent3_email_writer";
-import { sendEmail } from "@/lib/agents/agent4_outreach";
-import { generateReport, generateInsights } from "@/lib/agents/agent5_reporter";
-
 import { getPrisma } from "@/lib/prisma";
 import { logEvent, logError, withStepTrace, createStepTraceId } from "@/lib/logger";
 
@@ -21,6 +15,20 @@ export async function POST(req) {
     if (!query) {
       return NextResponse.json({ error: "Please enter what companies you are looking for!" }, { status: 400 });
     }
+
+    // Load AI agents only for campaign runs. Keeping these out of module scope
+    // prevents an optional provider (for example Resend) from crashing every
+    // method on this route during serverless cold start.
+    const [leadFinder, researcher, emailWriter, reporter] = await Promise.all([
+      import("@/lib/agents/agent1_lead_finder"),
+      import("@/lib/agents/agent2_researcher"),
+      import("@/lib/agents/agent3_email_writer"),
+      import("@/lib/agents/agent5_reporter"),
+    ]);
+    const { findLeads } = leadFinder;
+    const { researchAllLeads } = researcher;
+    const { writeAllEmails } = emailWriter;
+    const { generateReport, generateInsights } = reporter;
 
     let dbCampaignId = "demo_id";
     let pipelineTraceId = createStepTraceId();
@@ -372,6 +380,7 @@ export async function PATCH(req) {
       }
 
       if (action === "approve_all") {
+        const { sendEmail } = await import("@/lib/agents/agent4_outreach");
         // Fetch all pending outreach for this campaign based on lead's campaign
         const pendingOutreach = await getPrisma().outreach.findMany({
           where: { 
@@ -422,6 +431,7 @@ export async function PATCH(req) {
       }
 
       if (action === "approved") {
+        const { sendEmail } = await import("@/lib/agents/agent4_outreach");
         if (outreach.status === "sent") {
           return NextResponse.json({
             success: true,
