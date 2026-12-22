@@ -1,0 +1,11 @@
+ALTER TABLE "Campaign" ADD COLUMN "requestedLeadCount" INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE "Campaign" ADD COLUMN "emailsSent" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "Campaign" ADD COLUMN "companySize" TEXT;
+ALTER TABLE "Campaign" ADD COLUMN "targetRole" TEXT;
+ALTER TABLE "Campaign" ADD COLUMN "techStack" TEXT;
+
+ALTER TABLE "Research" ADD COLUMN "reviewStatus" TEXT NOT NULL DEFAULT 'pending';
+
+ALTER TABLE "Outreach" ADD COLUMN "reviewStatus" TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE "Outreach" ADD COLUMN "needsHumanReview" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "Outreach" ADD COLUMN "regenerateCount" INTEGER NOT NULL DEFAULT 0;
