@@ -28,7 +28,7 @@ export async function POST(req) {
     const { findLeads } = leadFinder;
     const { researchAllLeads } = researcher;
     const { writeAllEmails } = emailWriter;
-    const { generateReport, generateInsights } = reporter;
+    const { generateReport } = reporter;
 
     let dbCampaignId = "demo_id";
     let pipelineTraceId = createStepTraceId();
@@ -199,7 +199,6 @@ export async function POST(req) {
       followUpScheduled: email.followUpDate,
     }));
     const report = await generateReport(draftResults, logContext);
-    const insights = await generateInsights(report, logContext);
 
     try {
       await withStepTrace(
@@ -245,7 +244,6 @@ export async function POST(req) {
       researches,
       emails,
       report,
-      insights,
     });
 
   } catch (error) {

@@ -47,13 +47,13 @@ export default function Dashboard() {
   const [researches, setResearches] = useState([]);
   const [emails,     setEmails]     = useState([]);
   const [report,     setReport]     = useState(null);
-  const [insights,   setInsights]   = useState("");
   const [activeTab,  setActiveTab]  = useState("leads");
   const [done,       setDone]       = useState(false);
   const [researchStatus, setResearchStatus] = useState({});
   const [emailStatus, setEmailStatus] = useState({});
   const [history, setHistory] = useState([]);
   const [openingCampaignId, setOpeningCampaignId] = useState(null);
+  const [sendingEmailId, setSendingEmailId] = useState(null);
   const [editingEmailId, setEditingEmailId] = useState(null);
   const [editSubject, setEditSubject] = useState("");
   const [editBody, setEditBody] = useState("");
@@ -93,7 +93,6 @@ export default function Dashboard() {
       setResearches(data.researches || []);
       setEmails(data.emails || []);
       setReport(data.report || null);
-      setInsights("");
       setResearchStatus(
         Object.fromEntries((data.researches || []).map((r) => [r.leadId, r.reviewStatus || "pending"]))
       );
@@ -124,7 +123,7 @@ export default function Dashboard() {
     setLoading(true); setDone(false); setError("");
     setResearchStatus({}); setEmailStatus({});
     setLeads([]); setResearches([]); setEmails([]);
-    setReport(null); setInsights(""); setStepIdx(0);
+    setReport(null); setStepIdx(0);
 
     let idx = 0;
     const interval = setInterval(() => {
@@ -158,7 +157,6 @@ export default function Dashboard() {
         Object.fromEntries((data.emails || []).map((e) => [e.leadId, e.reviewStatus || "pending"]))
       );
       setReport(data.report);
-      setInsights(data.insights);
       setDone(true); setStepIdx(-1); setActiveTab("report");
       loadHistory();
     } catch (err) {
@@ -203,6 +201,7 @@ export default function Dashboard() {
   };
 
   const markEmail = async (leadId, status) => {
+    if (status === "approved") setSendingEmailId(leadId);
     setEmailStatus(prev => ({ ...prev, [leadId]: status }));
     try {
       const dbLeadId = leads.find((l) => l.id === leadId)?.dbId;
@@ -244,6 +243,9 @@ export default function Dashboard() {
       }
     } catch (err) {
       console.error("Failed to persist email action:", err);
+      setError(err.message || "Failed to send email");
+    } finally {
+      if (status === "approved") setSendingEmailId(null);
     }
   };
 
@@ -549,14 +551,6 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* INSIGHTS */}
-        {insights && (
-          <div className="dash-insights">
-            <div className="dash-insights-hdr">AI Insights</div>
-            <div className="dash-insights-txt">{insights}</div>
-          </div>
-        )}
-
         {/* TABS */}
         {hasResults && (
           <div id="campaign-results">
@@ -748,9 +742,19 @@ export default function Dashboard() {
                         : "Not sent yet"}
                     </div>
                   </div>
-                  <span className={`dash-badge ${result.status}`}>
-                    {result.status === "sent" ? "Sent" : "Unsent"}
-                  </span>
+                  {result.status === "sent" ? (
+                    <span className="dash-badge sent">Sent</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="dash-action-btn"
+                      onClick={() => markEmail(result.leadId, "approved")}
+                      disabled={sendingEmailId === result.leadId}
+                      style={{ background: "#b6ff45", color: "#050505", minWidth: "92px" }}
+                    >
+                      {sendingEmailId === result.leadId ? "Sending…" : "Send"}
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

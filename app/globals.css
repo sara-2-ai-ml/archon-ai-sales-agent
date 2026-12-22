@@ -782,18 +782,6 @@ a { text-decoration: none; color: inherit; }
 .dash-stat-val { font-family: var(--f-display); font-size: 30px; font-weight: 700; letter-spacing: -1.5px; color: white; }
 .dash-stat-lbl { font-size: 11px; color: var(--dark-sub); font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px; }
 
-/* Insights */
-.dash-insights {
-  background: linear-gradient(135deg, rgba(20,30,10,0.9), rgba(10,20,30,0.7));
-  border: 1px solid rgba(190,255,85,0.15);
-  border-radius: var(--r-lg); padding: 20px 24px; margin-bottom: 24px;
-}
-.dash-insights-hdr {
-  font-size: 11px; font-weight: 700; text-transform: uppercase;
-  letter-spacing: 1.5px; color: var(--accent); margin-bottom: 10px;
-}
-.dash-insights-txt { font-size: 13.5px; color: #C8C8C0; line-height: 1.8; white-space: pre-wrap; }
-
 /* Tabs */
 .dash-tabs-bar {
   display: flex; gap: 2px; background: var(--dark-card);

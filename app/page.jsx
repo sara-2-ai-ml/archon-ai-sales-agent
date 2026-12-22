@@ -33,7 +33,7 @@ const FEATURES = [
   {
     num: "05",
     title: "Performance Reporter",
-    desc: "Agent 5 generates a full campaign report with AI insights — open rates, reply rates, and actionable recommendations.",
+    desc: "Agent 5 shows sent and unsent email totals, plus delivery status for every lead.",
   },
 ];
 
